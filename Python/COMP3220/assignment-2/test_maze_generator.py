@@ -1,4 +1,4 @@
-"""Tests for generated practice mazes"""
+"""tests for the generated practice mazes"""
 
 import unittest
 

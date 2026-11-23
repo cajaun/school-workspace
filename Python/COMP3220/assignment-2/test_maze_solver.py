@@ -1,4 +1,4 @@
-"""Tests for the non-graphical maze search functions"""
+"""tests for the search functions with no window involved"""
 
 import unittest
 
@@ -7,6 +7,7 @@ from maze_solver import astar, bfs, dfs
 
 
 def _assert_valid_path(test_case, maze, start, goal, path):
+    """check the route joins start to goal in single steps over open cells"""
     test_case.assertTrue(path)
     test_case.assertEqual(path[0], start)
     test_case.assertEqual(path[-1], goal)

@@ -1,4 +1,4 @@
-"""coordinate the interactive pixel maze lab"""
+"""window and navigation for maze lab with the run logic kept in run_session"""
 
 from __future__ import annotations
 
@@ -7,39 +7,39 @@ from tkinter import messagebox
 from typing import Callable
 
 from maze_generator import create_maze, generate_maze
-from maze_solver import astar, bfs, dfs
-from pixel_screens import (
-    SOLVERS,
-    RunScreenState,
-    draw_help,
-    draw_menu,
-    draw_run,
-    draw_settings,
-    draw_solver_select,
-    palette,
-)
 from pixel_ui import PixelCanvas
-from ui_theme import MAZE_PRESETS, PACE_OPTIONS, THEMES, Theme
+from run_session import RunSession
+from screens.how_to_play import draw_help
+from screens.menu import MENU_ITEMS, draw_menu
+from screens.results import draw_compare_results
+from screens.run import draw_run
+from screens.settings import draw_settings
+from screens.solver_select import draw_solver_select
+from ui_theme import PACE_OPTIONS, SOLVERS, THEMES, Theme, palette
 
 
-ALGORITHMS: dict[str, Callable] = {"bfs": bfs, "dfs": dfs, "astar": astar}
+# the solver waits one short beat so the empty run screen shows first
+_SOLVE_DELAY_MS = 100
 
 
 class MazeApp:
-    """coordinate the game surface, solver state, and screen transitions"""
+    """own the window and route clicks and keys to the right screen"""
 
     def __init__(self) -> None:
         self.root = tk.Tk()
         self.root.title("Maze Lab | COMP3220")
-        self.root.geometry("1280x840")
-        self.root.minsize(1280, 840)
+        self.root.geometry(f"{PixelCanvas.WIDTH}x{PixelCanvas.HEIGHT}")
+        self.root.minsize(PixelCanvas.WIDTH, PixelCanvas.HEIGHT)
         self.root.resizable(False, False)
         self.root.protocol("WM_DELETE_WINDOW", self.root.destroy)
-        self.root.bind("<Escape>", self._handle_escape)
-        self.root.bind("<space>", self._handle_space)
-        self.root.bind("<Up>", self._handle_menu_up)
-        self.root.bind("<Down>", self._handle_menu_down)
-        self.root.bind("<Return>", self._handle_menu_confirm)
+        for sequence, handler in (
+            ("<Escape>", self._on_escape),
+            ("<space>", self._on_space),
+            ("<Up>", lambda _event: self._move_selection(-1)),
+            ("<Down>", lambda _event: self._move_selection(1)),
+            ("<Return>", self._on_enter),
+        ):
+            self.root.bind(sequence, handler)
 
         self.theme_key = "canopy"
         self.theme: Theme = THEMES[self.theme_key]
@@ -47,34 +47,41 @@ class MazeApp:
         self.pace_name = "steady"
         self.show_trace = True
         self.view = "menu"
-        self.content: PixelCanvas | None = None
         self.pixel_view: PixelCanvas | None = None
-
-        self.menu_items = ("menu:start", "menu:compare", "menu:options", "menu:help", "menu:exit")
         self.menu_index = 0
-        self.solver_index = 0
-        self.selected_solver = "bfs"
-
+        self.selected_solver = SOLVERS[0]
+        self.session = RunSession()
         self.animation_id: str | None = None
-        self.paused = False
-        self.active_mode = "bfs"
-        self.algorithm_queue: list[str] = []
-        self.algorithm_index = 0
-        self.maze = []
-        self.start = (0, 0)
-        self.goal = (0, 0)
+        self.solve_id: str | None = None
+        # a fixed seed draws the same menu backdrop on each launch
         self.backdrop_maze = generate_maze(25, 39, seed=3220)[0]
-        self.path = []
-        self.visited_order = []
-        self.stats = {}
-        self.phase = "idle"
-        self.visit_index = 0
-        self.path_index = 0
-        self.progress = 0.0
-        self.status_text = "mapping the maze"
-        self.expanded_text = "—"
-        self.route_text = "—"
-        self.cost_text = "—"
+
+        self._actions: dict[str, Callable[[], None]] = {
+            "menu:start": self.show_solver_select,
+            "menu:compare": self._start_comparison,
+            "menu:options": self.show_settings,
+            "menu:help": self.show_help,
+            "menu:exit": self.root.destroy,
+            "select:start": lambda: self._start_single(self.selected_solver),
+            "select:compare": self._start_comparison,
+            "select:settings": self.show_settings,
+            "settings:trace": self._toggle_trace,
+            "run:menu": self.show_menu,
+            "run:select": self.show_solver_select,
+            "run:results": self.show_results,
+            "run:pause": self._toggle_pause,
+            "run:next": self._next_solver,
+            "run:restart": self._show_run,
+            "run:new": self._new_maze,
+            "results:again": self._start_comparison,
+        }
+        # these keys end in the chosen value so one handler covers each group
+        self._choice_actions: tuple[tuple[str, Callable[[str], None]], ...] = (
+            ("select:solver:", self._choose_solver),
+            ("settings:preset:", self._choose_preset),
+            ("settings:pace:", self._choose_pace),
+            ("settings:theme:", self._choose_theme),
+        )
 
         self.show_menu()
 
@@ -82,262 +89,190 @@ class MazeApp:
         self.root.mainloop()
 
     def show_menu(self) -> None:
-        self._cancel_animation()
-        self.view = "menu"
         self.menu_index = 0
-        self._show_pixel(self._draw_menu)
+        self._show_view("menu", lambda screen: draw_menu(screen, self.theme, self.menu_index, self.backdrop_maze))
 
     def show_solver_select(self) -> None:
-        self._cancel_animation()
-        self.view = "solver_select"
-        self.solver_index = SOLVERS.index(self.selected_solver)
-        self._show_pixel(self._draw_solver_select)
+        self._show_view(
+            "solver_select",
+            lambda screen: draw_solver_select(
+                screen, self.theme, self.selected_solver, self.session.maze, self.session.start, self.session.goal
+            ),
+        )
 
     def show_settings(self) -> None:
-        self._cancel_animation()
-        self.view = "settings"
-        self._show_pixel(self._draw_settings)
+        self._show_view(
+            "settings",
+            lambda screen: draw_settings(screen, self.theme, self.preset_name, self.pace_name, self.theme_key, self.show_trace),
+        )
 
     def show_help(self) -> None:
-        self._cancel_animation()
-        self.view = "help"
-        self._show_pixel(self._draw_help)
+        self._show_view("help", lambda screen: draw_help(screen, self.theme))
 
-    def _show_run(self) -> None:
-        self._cancel_animation()
-        self.view = "run"
-        self._show_pixel(self._draw_run)
-        self.root.after(100, self._solve_active)
-
-    def _show_pixel(self, drawer: Callable[[PixelCanvas], None]) -> None:
-        self._clear_content()
-        self.root.configure(bg=self.theme.background)
-        self.pixel_view = PixelCanvas(
-            self.root,
-            self.theme.background,
-            self._handle_pixel_action,
-            palette(self.theme),
+    def show_results(self) -> None:
+        session = self.session
+        self._show_view(
+            "results",
+            lambda screen: draw_compare_results(
+                screen, self.theme, self.preset_name, session.maze, session.start, session.goal, session.compare_results
+            ),
         )
+
+    def _show_view(self, view: str, drawer: Callable[[PixelCanvas], None]) -> None:
+        """swap in a fresh canvas for the new screen and stop any running animation"""
+        self._cancel_animation()
+        if self.pixel_view is not None:
+            self.pixel_view.destroy()
+        self.view = view
+        self.root.configure(bg=self.theme.background)
+        self.pixel_view = PixelCanvas(self.root, self.theme.background, self._handle_action, palette(self.theme))
         self.pixel_view.pack(fill="both", expand=True)
-        self.content = self.pixel_view
-        # rebuild targets with every state change so input stays in sync
         self.pixel_view.render(drawer)
 
-    def _handle_pixel_action(self, key: str) -> None:
+    def _render(self) -> None:
+        if self.pixel_view is not None:
+            self.pixel_view.render()
+
+    def _handle_action(self, key: str) -> None:
+        """look up the clicked key and fall back to the prefix groups"""
         if key == "back" or key.endswith(":back"):
             self.show_menu()
             return
-        if key == "menu:start":
-            self.show_solver_select()
-        elif key == "menu:compare":
-            self._start_comparison()
-        elif key == "menu:options":
-            self.show_settings()
-        elif key == "menu:help":
-            self.show_help()
-        elif key == "menu:exit":
-            self.root.destroy()
-        elif key.startswith("select:solver:"):
-            self.selected_solver = key.rsplit(":", 1)[-1]
-            self.solver_index = SOLVERS.index(self.selected_solver)
-            self._render_pixel()
-        elif key == "select:start":
-            self._start_single(self.selected_solver)
-        elif key == "select:settings":
-            self.show_settings()
-        elif key.startswith("settings:preset:"):
-            self.preset_name = key.rsplit(":", 1)[-1]
-            self._render_pixel()
-        elif key.startswith("settings:pace:"):
-            self.pace_name = key.rsplit(":", 1)[-1]
-            self._render_pixel()
-        elif key.startswith("settings:theme:"):
-            self.theme_key = key.rsplit(":", 1)[-1]
-            self.theme = THEMES[self.theme_key]
-            self.show_settings()
-        elif key == "settings:trace":
-            self.show_trace = not self.show_trace
-            self._render_pixel()
-        elif key == "run:menu":
-            self.show_menu()
-        elif key == "run:pause":
-            self._toggle_pause()
-        elif key == "run:next":
-            self._next_algorithm()
-        elif key == "run:restart":
-            self._restart_run()
-        elif key == "run:new":
-            self._new_maze()
+        if key in self._actions:
+            self._actions[key]()
+            return
+        for prefix, handler in self._choice_actions:
+            if key.startswith(prefix):
+                handler(key.rsplit(":", 1)[-1])
+                return
 
-    def _draw_menu(self, screen: PixelCanvas) -> None:
-        draw_menu(screen, self.theme, self.menu_items, self.menu_index, self.backdrop_maze)
+    def _choose_solver(self, name: str) -> None:
+        self.selected_solver = name
+        self._render()
 
-    def _draw_solver_select(self, screen: PixelCanvas) -> None:
-        draw_solver_select(screen, self.theme, self.selected_solver, self.maze, self.start, self.goal)
+    def _choose_preset(self, name: str) -> None:
+        self.preset_name = name
+        self._render()
 
-    def _draw_settings(self, screen: PixelCanvas) -> None:
-        draw_settings(screen, self.theme, self.preset_name, self.pace_name, self.theme_key, self.show_trace)
+    def _choose_pace(self, name: str) -> None:
+        self.pace_name = name
+        self._render()
 
-    def _draw_help(self, screen: PixelCanvas) -> None:
-        draw_help(screen, self.theme)
+    def _choose_theme(self, name: str) -> None:
+        # a new palette needs a fresh canvas so the window background matches
+        self.theme_key = name
+        self.theme = THEMES[name]
+        self.show_settings()
 
-    def _draw_run(self, screen: PixelCanvas) -> None:
-        state = RunScreenState(
-            active_mode=self.active_mode,
-            algorithm_queue=self.algorithm_queue,
-            algorithm_index=self.algorithm_index,
-            selected_solver=self.selected_solver,
-            preset_name=self.preset_name,
-            maze=self.maze,
-            start=self.start,
-            goal=self.goal,
-            visited_order=self.visited_order,
-            visit_index=self.visit_index,
-            path=self.path,
-            path_index=self.path_index,
-            progress=self.progress,
-            status_text=self.status_text,
-            expanded_text=self.expanded_text,
-            route_text=self.route_text,
-            cost_text=self.cost_text,
-            paused=self.paused,
-            pace_name=self.pace_name,
-        )
-        draw_run(screen, self.theme, state)
-
-    def _render_pixel(self) -> None:
-        if self.pixel_view is not None:
-            self.pixel_view.render()
+    def _toggle_trace(self) -> None:
+        self.show_trace = not self.show_trace
+        self._render()
 
     def _start_single(self, name: str) -> None:
         self._begin_run([name], name)
 
     def _start_comparison(self) -> None:
-        self._begin_run(["bfs", "dfs", "astar"], "all")
+        self._begin_run(list(SOLVERS), "all")
 
-    def _begin_run(self, algorithm_queue: list[str], mode: str) -> None:
-        self._cancel_animation()
-        self.active_mode = mode
-        self.algorithm_queue = algorithm_queue
-        self.algorithm_index = 0
-        self.maze, self.start, self.goal = create_maze(self.preset_name)
-        self._show_run()
-
-    def _solve_active(self) -> None:
-        if self.view != "run":
-            return
-        algorithm_name = self.algorithm_queue[self.algorithm_index]
-        self.path, self.visited_order, self.stats = ALGORITHMS[algorithm_name](self.maze, self.start, self.goal)
-        self.visit_index = 0
-        self.path_index = 0
-        self.progress = 0
-        self.phase = "visited" if self.show_trace else "path"
-        self.paused = False
-        self.status_text = "exploring the maze"
-        self.expanded_text = "0"
-        self.route_text = "0"
-        self.cost_text = "0"
-        self._render_pixel()
-        self._animate_next()
-
-    def _animate_next(self) -> None:
-        if self.view != "run" or self.paused:
-            return
-        if self.phase == "visited" and self.visit_index < len(self.visited_order):
-            self.visit_index += 1
-            self.expanded_text = str(self.visit_index)
-            self.progress = self.visit_index / max(1, len(self.visited_order)) * 70
-            self._render_pixel()
-            self.animation_id = self.root.after(PACE_OPTIONS[self.pace_name]["delay"], self._animate_next)
-            return
-        if self.phase == "visited":
-            self.phase = "path"
-            self.status_text = "tracing the route"
-            self._render_pixel()
-        if self.phase == "path" and self.path_index < len(self.path):
-            self.path_index += 1
-            self.route_text = str(self.path_index)
-            self.cost_text = str(max(0, self.path_index - 1))
-            self.progress = 70 + self.path_index / max(1, len(self.path)) * 30
-            self._render_pixel()
-            self.animation_id = self.root.after(PACE_OPTIONS[self.pace_name]["delay"], self._animate_next)
-            return
-        self._finish_run()
-
-    def _finish_run(self) -> None:
-        self.phase = "complete"
-        self.progress = 100
-        self.expanded_text = str(self.stats.get("nodes_expanded", 0))
-        self.route_text = str(self.stats.get("path_length", 0))
-        self.cost_text = str(self.stats.get("path_cost", 0))
-        self.status_text = "route found" if self.path else "no route found"
-        self._render_pixel()
-
-    def _toggle_pause(self) -> None:
-        if self.phase == "complete":
-            return
-        self.paused = not self.paused
-        self._render_pixel()
-        if not self.paused:
-            self._animate_next()
-
-    def _next_algorithm(self) -> None:
-        if self.algorithm_index + 1 >= len(self.algorithm_queue):
-            return
-        self.algorithm_index += 1
-        self._show_run()
-
-    def _restart_run(self) -> None:
+    def _begin_run(self, queue: list[str], mode: str) -> None:
+        self.session.begin(queue, mode, create_maze(self.preset_name))
         self._show_run()
 
     def _new_maze(self) -> None:
-        self.maze, self.start, self.goal = create_maze(self.preset_name)
+        self.session.load_maze(create_maze(self.preset_name))
         self._show_run()
 
-    def _handle_escape(self, _event: tk.Event) -> None:
-        if self.view != "menu":
+    def _next_solver(self) -> None:
+        if not self.session.has_next:
+            return
+        self.session.index += 1
+        self._show_run()
+
+    def _show_run(self) -> None:
+        """draw the empty run screen and then solve after a short beat"""
+        self.session.reset_trace()
+        session = self.session
+        self._show_view(
+            "run", lambda screen: draw_run(screen, self.theme, session.screen_state(self.selected_solver, self.preset_name, self.pace_name))
+        )
+        self.solve_id = self.root.after(_SOLVE_DELAY_MS, self._solve_current)
+
+    def _solve_current(self) -> None:
+        self.solve_id = None
+        if self.view != "run":
+            return
+        self.session.solve(self.show_trace)
+        self._render()
+        self._animate_next()
+
+    def _animate_next(self) -> None:
+        """reveal one frame then schedule the next until the route reaches the goal"""
+        if self.view != "run" or self.session.paused:
+            return
+        if self.session.step_visit():
+            self._render()
+            self._schedule_frame()
+            return
+        if self.session.enter_path_phase():
+            self._render()
+        if self.session.step_path():
+            self._render()
+            self._schedule_frame()
+            return
+        self.session.finish()
+        self._render()
+
+    def _schedule_frame(self) -> None:
+        self.animation_id = self.root.after(PACE_OPTIONS[self.pace_name]["delay"], self._animate_next)
+
+    def _toggle_pause(self) -> None:
+        if self.session.is_complete:
+            return
+        self.session.paused = not self.session.paused
+        self._render()
+        if not self.session.paused:
+            self._animate_next()
+
+    def _cancel_animation(self) -> None:
+        """drop pending frames and any queued solve so two runs cannot overlap"""
+        for pending in (self.animation_id, self.solve_id):
+            if pending is not None:
+                self.root.after_cancel(pending)
+        self.animation_id = self.solve_id = None
+        self.session.paused = False
+
+    def _on_escape(self, _event: tk.Event) -> None:
+        # a single run steps back to the strategy list and other screens go home
+        if self.view == "run" and not self.session.is_compare:
+            self.show_solver_select()
+        elif self.view != "menu":
             self.show_menu()
 
-    def _handle_space(self, _event: tk.Event) -> None:
+    def _on_space(self, _event: tk.Event) -> None:
         if self.view == "run":
             self._toggle_pause()
 
-    def _handle_menu_up(self, _event: tk.Event) -> None:
+    def _move_selection(self, step: int) -> None:
+        """wrap the highlight around the menu or the solver list"""
         if self.view == "menu":
-            self.menu_index = (self.menu_index - 1) % len(self.menu_items)
-            self._render_pixel()
+            self.menu_index = (self.menu_index + step) % len(MENU_ITEMS)
         elif self.view == "solver_select":
-            self.solver_index = (self.solver_index - 1) % len(SOLVERS)
-            self.selected_solver = SOLVERS[self.solver_index]
-            self._render_pixel()
+            self.selected_solver = SOLVERS[(SOLVERS.index(self.selected_solver) + step) % len(SOLVERS)]
+        else:
+            return
+        self._render()
 
-    def _handle_menu_down(self, _event: tk.Event) -> None:
+    def _on_enter(self, _event: tk.Event) -> None:
         if self.view == "menu":
-            self.menu_index = (self.menu_index + 1) % len(self.menu_items)
-            self._render_pixel()
-        elif self.view == "solver_select":
-            self.solver_index = (self.solver_index + 1) % len(SOLVERS)
-            self.selected_solver = SOLVERS[self.solver_index]
-            self._render_pixel()
-
-    def _handle_menu_confirm(self, _event: tk.Event) -> None:
-        if self.view == "menu":
-            self._handle_pixel_action(self.menu_items[self.menu_index])
+            self._handle_action(MENU_ITEMS[self.menu_index][0])
         elif self.view == "solver_select":
             self._start_single(self.selected_solver)
-
-    def _clear_content(self) -> None:
-        self._cancel_animation()
-        if self.content is not None:
-            self.content.destroy()
-            self.content = None
-        self.pixel_view = None
-
-    def _cancel_animation(self) -> None:
-        if self.animation_id is not None:
-            self.root.after_cancel(self.animation_id)
-            self.animation_id = None
-        self.paused = False
+        elif self.view == "run" and self.session.is_compare and self.session.is_complete:
+            # enter walks compare mode forward to the next solver and then the results
+            if self.session.has_next:
+                self._next_solver()
+            else:
+                self.show_results()
 
 
 def launch() -> None:

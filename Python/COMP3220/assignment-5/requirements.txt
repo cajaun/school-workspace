@@ -1,0 +1,5 @@
+numpy>=1.26
+matplotlib>=3.7
+tensorflow>=2.16
+jupyter>=1.0
+nbformat>=5.9

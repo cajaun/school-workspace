@@ -1,10 +1,9 @@
-"""launch the interactive maze lab"""
+"""entry point that opens maze lab"""
 
 from app import launch
 
 
 def main() -> None:
-    """open the desktop interface"""
     launch()
 
 

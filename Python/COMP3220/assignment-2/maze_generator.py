@@ -1,23 +1,26 @@
-"""generate playable maze layouts without changing the assignment maze"""
+"""generate practice mazes and keep the assignment maze untouched"""
 
 from __future__ import annotations
 
 import random
-from typing import Sequence
 
 from maze_data import BENCHMARK_GOAL, BENCHMARK_MAZE, BENCHMARK_START, copy_maze
+from maze_grid import Maze, Position, open_neighbors
 from ui_theme import MAZE_PRESETS
 
 
-Position = tuple[int, int]
 MazeBundle = tuple[list[list[str]], Position, Position]
+
+# carving jumps two cells so a wall stays between passages
+_CARVE_STEPS = ((2, 0), (0, 2), (-2, 0), (0, -2))
 
 
 def generate_maze(rows: int, cols: int, seed: int | None = None) -> MazeBundle:
-    """carve a connected maze with a deterministic option for testing"""
+    """carve a connected maze with recursive backtracking and a fixed seed option for tests"""
     if rows < 5 or cols < 5:
         raise ValueError("generated mazes must be at least 5 by 5")
 
+    # odd sizes give the carver a solid outer wall on all four sides
     rows = rows if rows % 2 else rows - 1
     cols = cols if cols % 2 else cols - 1
     rng = random.Random(seed)
@@ -28,16 +31,15 @@ def generate_maze(rows: int, cols: int, seed: int | None = None) -> MazeBundle:
     maze[start[0]][start[1]] = "0"
 
     while stack:
-        # carve by odd cells so every passage stays connected
         current_row, current_col = stack[-1]
         choices = []
-        for row_change, col_change in ((2, 0), (0, 2), (-2, 0), (0, -2)):
+        for row_change, col_change in _CARVE_STEPS:
             next_row = current_row + row_change
             next_col = current_col + col_change
-            if 1 <= next_row < rows - 1 and 1 <= next_col < cols - 1:
-                if maze[next_row][next_col] == "1":
-                    choices.append((next_row, next_col, row_change // 2, col_change // 2))
+            if 1 <= next_row < rows - 1 and 1 <= next_col < cols - 1 and maze[next_row][next_col] == "1":
+                choices.append((next_row, next_col, row_change // 2, col_change // 2))
 
+        # a dead end sends the carver back to the last cell with uncarved neighbours
         if not choices:
             stack.pop()
             continue
@@ -53,7 +55,7 @@ def generate_maze(rows: int, cols: int, seed: int | None = None) -> MazeBundle:
 
 
 def create_maze(preset_name: str, seed: int | None = None) -> MazeBundle:
-    """return the selected maze and keep the benchmark layout untouched"""
+    """return a fresh copy of the chosen preset so a run cannot edit the source"""
     if preset_name == "benchmark":
         return copy_maze(BENCHMARK_MAZE), BENCHMARK_START, BENCHMARK_GOAL
 
@@ -63,21 +65,16 @@ def create_maze(preset_name: str, seed: int | None = None) -> MazeBundle:
     return generate_maze(preset["rows"], preset["cols"], seed)
 
 
-def maze_is_connected(maze: Sequence[Sequence[object]], start: Position, goal: Position) -> bool:
-    """check that a generated maze has a route between its endpoints"""
+def maze_is_connected(maze: Maze, start: Position, goal: Position) -> bool:
+    """flood out from the start and report whether the flood reached the goal"""
     frontier = [start]
     seen = {start}
     while frontier:
-        row, col = frontier.pop()
-        if (row, col) == goal:
+        current = frontier.pop()
+        if current == goal:
             return True
-        for row_change, col_change in ((1, 0), (0, 1), (-1, 0), (0, -1)):
-            next_position = row + row_change, col + col_change
-            next_row, next_col = next_position
-            if not (0 <= next_row < len(maze) and 0 <= next_col < len(maze[0])):
-                continue
-            if next_position in seen or str(maze[next_row][next_col]) == "1":
-                continue
-            seen.add(next_position)
-            frontier.append(next_position)
+        for neighbor in open_neighbors(maze, current):
+            if neighbor not in seen:
+                seen.add(neighbor)
+                frontier.append(neighbor)
     return False

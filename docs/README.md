@@ -22,6 +22,7 @@ Use this index to find the page that owns a topic. The root README keeps the wor
 - [COMP3220 course index](../Python/COMP3220/README.md)
 - [COMP3220 Assignment 2](../Python/COMP3220/assignment-2/README.txt)
 - [COMP3220 Assignment 4](../Python/COMP3220/assignment-4/README.md)
+- [COMP3220 Assignment 5](../Python/COMP3220/assignment-5/README.md)
 
 ## Weekly Work
 

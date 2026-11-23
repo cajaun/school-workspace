@@ -1,6 +1,7 @@
-"""Maze layouts used by the COMP3220 assignment"""
+"""the handout maze and its endpoints"""
 
 
+# 1 marks a wall and 0 marks an open cell and S and G mark the endpoints
 BENCHMARK_MAZE = [
     list("1111111111"),
     list("1S01001001"),
@@ -19,5 +20,5 @@ BENCHMARK_GOAL = (8, 8)
 
 
 def copy_maze(maze):
-    """return a mutable copy without changing the source layout"""
+    """copy each row so callers can edit the grid without touching the original"""
     return [list(row) for row in maze]

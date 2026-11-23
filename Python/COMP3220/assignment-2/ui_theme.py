@@ -1,4 +1,4 @@
-"""visual themes and interaction settings for the maze app"""
+"""palettes and display settings the screens and app read from one place"""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Theme:
+    """one colour palette for the pixel screens"""
+
     name: str
     background: str
     surface: str
@@ -87,6 +89,7 @@ THEMES = {
 }
 
 
+# each pace sets the delay in milliseconds between animation frames
 PACE_OPTIONS = {
     "slow": {"label": "slow", "delay": 110, "description": "watch every decision"},
     "steady": {"label": "steady", "delay": 45, "description": "balanced pace"},
@@ -113,6 +116,7 @@ ALGORITHM_DETAILS = {
 }
 
 
+# presets with rows and cols use the generator and the benchmark uses the handout maze
 MAZE_PRESETS = {
     "benchmark": {
         "label": "Assignment maze",
@@ -131,3 +135,34 @@ MAZE_PRESETS = {
         "cols": 31,
     },
 }
+
+
+# the order of the details sets the solver order in each list and compare run
+SOLVERS = tuple(ALGORITHM_DETAILS)
+
+
+def palette(theme: Theme) -> dict[str, str]:
+    """map a theme onto the colour roles the canvas and screens ask for"""
+    return {
+        "background": theme.background,
+        "surface": theme.surface,
+        "surface_alt": theme.surface_alt,
+        "border": theme.border,
+        "text": theme.text,
+        "muted": theme.muted,
+        "accent": theme.accent,
+        "accent_text": theme.accent_text,
+        "accent_soft": theme.accent_soft,
+        "success": theme.success,
+        "danger": theme.danger,
+        "wall": theme.wall,
+        "open_cell": theme.open_cell,
+        "visited": theme.visited,
+        "path": theme.path,
+        "grid": theme.grid,
+        "button": theme.surface_alt,
+        "button_active": theme.accent,
+        "gold": theme.path,
+        "dark_text": theme.wall,
+        "shadow": theme.wall,
+    }
