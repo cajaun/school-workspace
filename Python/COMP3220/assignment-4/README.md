@@ -1,36 +1,41 @@
 # COMP3220 Heart Disease Prediction
 
-This project trains supervised-learning models to predict the `HeartDisease` label in the COMP3220 heart-failure dataset.
+This project trains supervised models to predict the `HeartDisease` label in the COMP3220 heart-failure dataset and builds the Kaggle submission.
 
-## Run the notebook
+## Finish the submission
 
-Install the dependencies from this directory:
+1. Install the dependencies:
 
-```bash
-python3 -m pip install -r requirements.txt
-```
+   ```bash
+   python3 -m pip install -r requirements.txt
+   ```
 
-Start Jupyter:
+2. Open `heart_failure_assignment.ipynb` in Jupyter, choose **Kernel → Restart & Run All**, then save. The run writes `predictions.csv` and the metric files the report reads.
+3. Submit `predictions.csv` to the UWI Heart Failure competition on Kaggle. Save a screenshot of your leaderboard score as `kaggle_leaderboard.png` in this folder.
+4. Build the report:
 
-```bash
-python3 -m jupyter notebook
-```
+   ```bash
+   python3 build_report.py
+   ```
 
-Open `heart_failure_assignment.ipynb` and run every cell from top to bottom.
+5. Build the zip for OurVLE:
 
-The notebook reads the three files in `data/` and writes the final Kaggle file to `predictions.csv`.
+   ```bash
+   python3 package_submission.py
+   ```
 
-The notebook contains the complete training workflow. It is the source for data preparation, model fitting, evaluation, tuning, and final prediction generation. `build_report.py` only builds `report.docx` from the saved data and metric files.
+   The script warns you if the notebook has cells that did not run or the screenshot is missing.
 
-## Project files
+## Files
 
-- `heart_failure_assignment.ipynb` contains the full analysis and model workflow
-- `build_report.py` generates the written report from the project outputs
-- `data/heart_train.csv` contains labeled training examples
-- `data/heart_test.csv` contains competition examples without labels
-- `data/sample_submission.csv` shows the required prediction format
-- `predictions.csv` contains the final predictions after the notebook runs
-- `report.docx` contains the written assignment report
-- `COMP3220_Assignment4_Submission.zip` contains the notebook, report, and prediction CSV for local submission
+| File | Job |
+|------|-----|
+| `heart_failure_assignment.ipynb` | data preparation, models, tuning and predictions |
+| `build_report.py` | builds `report.docx` with the cover page, page border and section layout from the files the notebook writes |
+| `cover_icon.png` | heart icon on the cover page |
+| `package_submission.py` | zips the notebook, report and predictions |
+| `data/` | training, competition and sample submission CSVs |
+| `predictions.csv` | final predictions in Kaggle format |
+| `baseline_metrics.csv`, `tuned_metrics.csv`, `grid_search_results.csv`, `confusion_matrices.csv` | results the report quotes |
 
-The notebook excludes `PatientId` from model features, replaces invalid zero sentinels in `RestingBP` and `Cholesterol`, encodes categorical values, scales numeric values, compares six models, tunes four model families with five-fold cross-validation, and fits the selected model on the full training set.
+The notebook finds the CSVs in a `data` folder or beside the notebook, so it runs if the marker places the files next to it.

@@ -1,0 +1,3 @@
+model,tn,fp,fn,tp
+logistic regression,65,10,11,78
+tuned random forest,67,8,10,79
